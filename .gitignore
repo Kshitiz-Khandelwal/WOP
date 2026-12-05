@@ -25,3 +25,8 @@ env/
 .env
 eval_failures/
 data/pothole_finetune/
+tests/fixtures/
+*.mp4
+models/*.pt
+*.weights
+

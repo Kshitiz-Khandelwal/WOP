@@ -539,6 +539,9 @@ class PredictionViewer:
                 predictions = self.predictor.predict_batch(geometries, tracks, f_obj.frame_id)
                 risk_state = self.engine.update(predictions, fallback_active=motion_st.fallback_active, timestamp=ts)
                 cmd = self.policy.select(risk_state, timestamp=ts)
+                tracked_bboxes = [t.bbox_history[-1] for t in tracks if t.bbox_history]
+                raw_bboxes = getattr(self.tracker, 'raw_bboxes_this_frame', [])
+                all_yolo_bboxes = tracked_bboxes + [b for b in raw_bboxes if b not in tracked_bboxes]
 
                 # M14 — Freespace / Walkable-Ground Estimation
                 self._freespace_result = self.freespace_estimator.estimate(
@@ -1062,7 +1065,8 @@ class PredictionViewer:
             del self._dist_history[k]
         # ── End Distance Estimation ──────────────────────────────────────────
 
-        nearest_id = min(track_distances, key=track_distances.get) if track_distances else None
+        valid_track_distances = {tid: d for tid, d in track_distances.items() if d is not None}
+        nearest_id = min(valid_track_distances, key=valid_track_distances.get) if valid_track_distances else None
 
         def get_track_threat_rank(tr: Track) -> float:
             p = pred_map.get(tr.track_id)
@@ -1166,7 +1170,10 @@ class PredictionViewer:
             else:
                 obj_label = obj_label + threat_tag
 
-            if dist_m < 1.0:
+            if dist_m is None:
+                dist_color = (180, 180, 180)
+                border_color = (120, 120, 120)
+            elif dist_m < 1.0:
                 dist_color = (60, 60, 255)
                 border_color = (90, 90, 255)
             elif dist_m < 2.5:
@@ -1675,8 +1682,11 @@ class PredictionViewer:
 
                 if tracks:
                     primary_obj = tracks[0].class_name.title()
-                    p_dist = track_distances.get(tracks[0].track_id, 2.0)
-                    line1 = f"{primary_obj} ({p_dist:.1f}m) detected."
+                    p_dist = track_distances.get(tracks[0].track_id, None)
+                    if p_dist is not None:
+                        line1 = f"{primary_obj} ({p_dist:.1f}m) detected."
+                    else:
+                        line1 = f"{primary_obj} detected."
                 else:
                     line1 = "Path unobstructed."
 
@@ -1787,7 +1797,8 @@ class PredictionViewer:
                             continue
                         rrx1, rry1, rrx2, rry2 = t_radar.bbox_history[-1]
                         obj_cx_norm = ((rrx1 + rrx2) / 2.0) / max(1, orig_w) - 0.5
-                        obj_dist = track_distances.get(t_radar.track_id, 5.0)
+                        raw_obj_dist = track_distances.get(t_radar.track_id, 5.0)
+                        obj_dist = 5.0 if raw_obj_dist is None else raw_obj_dist
                         depth_norm = min(1.0, obj_dist / 8.0)
 
                         blip_x = int(radar_cx + obj_cx_norm * radar_r * 1.6)
